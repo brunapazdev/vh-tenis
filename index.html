@@ -202,6 +202,9 @@ const LOJA = "";
 const TITULO = "";   // deixe "" para não mostrar título. Para voltar: "Catálogo de tênis"
 const ESTILO_TITULO = "original";
 const MOSTRAR_SEM_FOTO = true;
+/* Extensão das suas fotos quando a lista FOTOS não diz nenhuma ("jpeg" ou "jpg").
+   Se a foto não abrir com ela, o site tenta sozinho jpeg, jpg, png e webp. */
+const EXTENSAO_PADRAO = "jpeg";
 const CATEGORIAS = [
   { pasta: "masculino", titulo: "Masculino", inicio: 1,   quantidade: 51, numeracao: "38-43" },
   { pasta: "feminino",  titulo: "Feminino",  inicio: 101, quantidade: 93, numeracao: "34-39" },
@@ -227,7 +230,7 @@ const NUMERACAO_DO_TENIS = {
 /* FOTOS: quais fotos existem, por categoria e por marca.
    Cada marca recebe os números dos tênis que têm foto nela.
    Escreva números soltos e intervalos: "1-5, 7, 9-12".
-   Para foto que não é .jpg, escreva a extensão: "8.png" ou "10-12.webp".
+   Sem extensão = EXTENSAO_PADRAO (acima). Para outra, escreva: "8.png" ou "10-12.webp".
    Use "" (aspas vazias) para fotos sem marca, direto na pasta da categoria.
    Dica: o arquivo gerar-lista.html monta tudo isso sozinho.
 
@@ -292,7 +295,7 @@ function lerLista(txt) {
   for (const parte of String(txt || "").split(/[,;\s]+/)) {
     const m = parte.match(/^(\d+)(?:-(\d+))?(?:\.(jpe?g|png|webp))?$/i);
     if (!m) continue;
-    const de = +m[1], ate = m[2] ? +m[2] : de, ext = (m[3] || "jpg").toLowerCase();
+    const de = +m[1], ate = m[2] ? +m[2] : de, ext = (m[3] || EXTENSAO_PADRAO).toLowerCase();
     for (let n = de; n <= ate && n - de < 1000; n++) out.push({ n, ext });
   }
   return out;
@@ -309,12 +312,15 @@ for (const [pasta, marcas] of Object.entries(FOTOS)) {
   }
 }
 
-/* Coloca a foto no cartão: um único pedido por foto, e só quando ela aparece na tela */
+/* Coloca a foto no cartão: um pedido por foto, só quando ela aparece na tela.
+   Se a extensão estiver errada, tenta as outras antes de desistir. */
+const EXTS = ["jpeg", "jpg", "png", "webp"];
 function aplicarFoto(card) {
   const f = (INDICE[card.cfg.pasta] || {})[card.n];
   if (!f) return;
-  const url = "fotos/" + card.cfg.pasta + "/" + (f.marca ? slug(f.marca) + "/" : "") + card.nn + "." + f.ext;
-  card.src = url;
+  const base = "fotos/" + card.cfg.pasta + "/" + (f.marca ? slug(f.marca) + "/" : "") + card.nn + ".";
+  const ordem = [f.ext].concat(EXTS.filter(e => e !== f.ext));
+  let k = 0;
   card.marca = f.marca;
   const tile = card.btn.querySelector(".tile");
   const ph = tile.querySelector(".ph");
@@ -322,13 +328,15 @@ function aplicarFoto(card) {
   img.alt = "Tênis " + (f.marca ? f.marca + " " : "") + card.cfg.titulo.toLowerCase() + " número " + card.n;
   img.loading = "lazy";
   img.decoding = "async";
-  img.addEventListener("error", () => {   // arquivo da lista não encontrado: volta ao espaço vazio
-    img.remove(); ph.hidden = false;
+  img.addEventListener("error", () => {
+    if (++k < ordem.length) { card.src = base + ordem[k]; img.src = card.src; return; }
+    img.remove(); ph.hidden = false;   // nenhuma extensão funcionou
     card.src = null; card.marca = null;
     card.btn.querySelector(".hint").textContent = "Ampliar";
     refresh();
   });
-  img.src = url;
+  card.src = base + ordem[0];
+  img.src = card.src;
   tile.prepend(img);
   ph.hidden = true;
   if (f.marca) card.btn.querySelector(".hint").textContent = f.marca;
@@ -343,7 +351,7 @@ function criarCard(cfg, n) {
   btn.innerHTML =
     '<span class="tile"><span class="ph">' + SHOE + '<small></small></span></span>' +
     '<span class="meta"><span class="id"><span class="no">Nº</span><span class="n"></span></span><span class="hint">Ampliar</span></span>';
-  btn.querySelector(".ph small").textContent = "fotos/" + cfg.pasta + "/" + (MARCAS.length ? "marca/" : "") + nn + ".jpg";
+  btn.querySelector(".ph small").textContent = "fotos/" + cfg.pasta + "/" + (MARCAS.length ? "marca/" : "") + nn + "." + EXTENSAO_PADRAO;
   btn.querySelector(".n").textContent = nn;
   const card = { n, nn, cfg, btn, src: null, marca: null };
   btn.addEventListener("click", () => abrir(card));
@@ -362,7 +370,9 @@ for (const cfg of CATEGORIAS) {
   const grid = el.querySelector(".grid");
   const cards = [];
   const inicio = cfg.inicio !== undefined ? cfg.inicio : proximo;
-  proximo = inicio + cfg.quantidade;
+  /* Se a lista FOTOS tem número maior que a "quantidade", o site aumenta sozinho */
+  const maior = Math.max(0, ...Object.keys(INDICE[cfg.pasta] || {}).map(Number));
+  proximo = Math.max(inicio + cfg.quantidade, maior + 1);
   for (let n = inicio; n < proximo; n++) {
     const c = criarCard(cfg, n);
     cards.push(c);
